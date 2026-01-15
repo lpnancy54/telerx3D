@@ -75,14 +75,17 @@ class STLObject:
 
 
 class ImagePlane:
-    """Classe pour gerer une image (teleradiographie) sur un plan 3D"""
+    """Classe pour gerer une image (teleradiographie) sur un plan 3D avec gizmo"""
 
-    def __init__(self, filepath: str, renderer: vtk.vtkRenderer, name: str = None):
+    def __init__(self, filepath: str, renderer: vtk.vtkRenderer, interactor=None, name: str = None):
         self.filepath = filepath
         self.name = name or Path(filepath).stem
         self.renderer = renderer
+        self.interactor = interactor
         self.visible = True
         self.opacity = 1.0
+        self.gizmo_enabled = False
+        self.on_transform_changed = None  # Callback pour notifier les changements
 
         # Position et rotation
         self.position = [0.0, 0.0, 0.0]
@@ -116,11 +119,13 @@ class ImagePlane:
         self.texture.InterpolateOn()
 
         # Creer le plan - utiliser les dimensions de l'image
-        aspect = self.height / self.width if self.width > 0 else 1.0
+        self.aspect = self.height / self.width if self.width > 0 else 1.0
+        self.plane_size = 100  # Taille de base du plan
+
         self.plane_source = vtk.vtkPlaneSource()
-        self.plane_source.SetOrigin(-100, -100 * aspect, 0)
-        self.plane_source.SetPoint1(100, -100 * aspect, 0)
-        self.plane_source.SetPoint2(-100, 100 * aspect, 0)
+        self.plane_source.SetOrigin(-self.plane_size, -self.plane_size * self.aspect, 0)
+        self.plane_source.SetPoint1(self.plane_size, -self.plane_size * self.aspect, 0)
+        self.plane_source.SetPoint2(-self.plane_size, self.plane_size * self.aspect, 0)
         self.plane_source.Update()
 
         # Mapper pour la face avant
@@ -150,15 +155,98 @@ class ImagePlane:
         self.actor_back.SetTexture(self.texture)
         self.actor_back.GetProperty().SetOpacity(self.opacity)
 
-        # Ajouter les acteurs a la scene
-        self.renderer.AddActor(self.actor_front)
-        self.renderer.AddActor(self.actor_back)
+        # Creer l'assembly pour grouper les deux faces
+        self.assembly = vtk.vtkAssembly()
+        self.assembly.AddPart(self.actor_front)
+        self.assembly.AddPart(self.actor_back)
 
-        # Appliquer la transformation initiale
-        self._update_transform()
+        # Ajouter l'assembly a la scene
+        self.renderer.AddActor(self.assembly)
+
+        # Creer le gizmo (BoxWidget2)
+        self.box_widget = None
+        if self.interactor:
+            self._setup_gizmo()
+
+    def _setup_gizmo(self):
+        """Configure le widget de manipulation (gizmo)"""
+        self.box_widget = vtk.vtkBoxWidget2()
+        self.box_widget.SetInteractor(self.interactor)
+
+        # Configurer la representation du box widget
+        self.box_rep = vtk.vtkBoxRepresentation()
+        self.box_rep.SetPlaceFactor(1.0)
+
+        # Placer le widget autour de l'assembly
+        bounds = self.assembly.GetBounds()
+        self.box_rep.PlaceWidget(bounds)
+
+        self.box_widget.SetRepresentation(self.box_rep)
+
+        # Callback pour la manipulation
+        self.box_widget.AddObserver('InteractionEvent', self._on_gizmo_interaction)
+        self.box_widget.AddObserver('EndInteractionEvent', self._on_gizmo_end)
+
+    def _on_gizmo_interaction(self, obj, event):
+        """Callback appele pendant la manipulation du gizmo"""
+        if self.box_widget and self.box_rep:
+            # Obtenir la transformation du widget
+            transform = vtk.vtkTransform()
+            self.box_rep.GetTransform(transform)
+
+            # Appliquer la transformation a l'assembly
+            self.assembly.SetUserTransform(transform)
+
+    def _on_gizmo_end(self, obj, event):
+        """Callback appele a la fin de la manipulation"""
+        if self.box_widget and self.box_rep:
+            # Extraire la position et rotation de la transformation
+            transform = vtk.vtkTransform()
+            self.box_rep.GetTransform(transform)
+
+            # Obtenir la position
+            pos = transform.GetPosition()
+            self.position = list(pos)
+
+            # Obtenir l'orientation (en degres)
+            orientation = transform.GetOrientation()
+            self.rotation = list(orientation)
+
+            # Obtenir l'echelle
+            scale = transform.GetScale()
+            self.scale = scale[0]  # Utiliser l'echelle X comme reference
+
+            # Notifier le callback si defini
+            if self.on_transform_changed:
+                self.on_transform_changed()
+
+    def set_gizmo_enabled(self, enabled: bool):
+        """Activer/desactiver le gizmo"""
+        self.gizmo_enabled = enabled
+        if self.box_widget:
+            if enabled:
+                # Mettre a jour la position du widget
+                self._update_gizmo_position()
+                self.box_widget.On()
+            else:
+                self.box_widget.Off()
+
+    def _update_gizmo_position(self):
+        """Met a jour la position du gizmo pour correspondre a l'assembly"""
+        if self.box_widget and self.box_rep:
+            # Creer la transformation actuelle
+            transform = vtk.vtkTransform()
+            transform.Translate(*self.position)
+            transform.RotateX(self.rotation[0])
+            transform.RotateY(self.rotation[1])
+            transform.RotateZ(self.rotation[2])
+            transform.Scale(self.scale, self.scale, self.scale)
+
+            # Appliquer au widget
+            self.box_rep.SetTransform(transform)
 
     def _update_transform(self):
-        """Met a jour la transformation des acteurs"""
+        """Met a jour la transformation de l'assembly"""
         transform = vtk.vtkTransform()
         transform.Translate(*self.position)
         transform.RotateX(self.rotation[0])
@@ -166,8 +254,11 @@ class ImagePlane:
         transform.RotateZ(self.rotation[2])
         transform.Scale(self.scale, self.scale, self.scale)
 
-        self.actor_front.SetUserTransform(transform)
-        self.actor_back.SetUserTransform(transform)
+        self.assembly.SetUserTransform(transform)
+
+        # Mettre a jour le gizmo si actif
+        if self.gizmo_enabled and self.box_widget:
+            self._update_gizmo_position()
 
     def set_position(self, x: float, y: float, z: float):
         """Definir la position"""
@@ -193,13 +284,16 @@ class ImagePlane:
     def set_visible(self, visible: bool):
         """Definir la visibilite"""
         self.visible = visible
-        self.actor_front.SetVisibility(visible)
-        self.actor_back.SetVisibility(visible)
+        self.assembly.SetVisibility(visible)
+        # Desactiver le gizmo si l'objet est masque
+        if not visible and self.gizmo_enabled:
+            self.set_gizmo_enabled(False)
 
     def remove(self):
         """Retirer les acteurs de la scene"""
-        self.renderer.RemoveActor(self.actor_front)
-        self.renderer.RemoveActor(self.actor_back)
+        if self.box_widget:
+            self.box_widget.Off()
+        self.renderer.RemoveActor(self.assembly)
 
 
 class STLControlWidget(QGroupBox):
@@ -288,14 +382,28 @@ class ImageControlWidget(QGroupBox):
         self.on_remove = on_remove
         self._setup_ui()
 
+        # Configurer le callback pour la synchronisation du gizmo
+        self.image_plane.on_transform_changed = self._sync_from_gizmo
+
     def _setup_ui(self):
         layout = QVBoxLayout(self)
 
-        # Visibilite
+        # Visibilite et Gizmo sur la meme ligne
+        vis_gizmo_layout = QHBoxLayout()
+
         self.visible_cb = QCheckBox("Visible")
         self.visible_cb.setChecked(True)
         self.visible_cb.stateChanged.connect(self._on_visibility_changed)
-        layout.addWidget(self.visible_cb)
+        vis_gizmo_layout.addWidget(self.visible_cb)
+
+        self.gizmo_btn = QPushButton("Gizmo")
+        self.gizmo_btn.setCheckable(True)
+        self.gizmo_btn.setChecked(False)
+        self.gizmo_btn.setStyleSheet("QPushButton:checked { background-color: #2a82da; }")
+        self.gizmo_btn.clicked.connect(self._on_gizmo_toggled)
+        vis_gizmo_layout.addWidget(self.gizmo_btn)
+
+        layout.addLayout(vis_gizmo_layout)
 
         # Transparence
         opacity_layout = QHBoxLayout()
@@ -445,6 +553,42 @@ class ImageControlWidget(QGroupBox):
 
         self._on_rotation_changed()
         self.preset_combo.setCurrentIndex(0)
+
+    def _on_gizmo_toggled(self, checked):
+        """Activer/desactiver le gizmo"""
+        self.image_plane.set_gizmo_enabled(checked)
+        self.window().render()
+
+    def _sync_from_gizmo(self):
+        """Synchroniser les spinboxes avec les valeurs du gizmo"""
+        # Bloquer les signaux pour eviter les boucles
+        self.pos_x_spin.blockSignals(True)
+        self.pos_y_spin.blockSignals(True)
+        self.pos_z_spin.blockSignals(True)
+        self.rot_x_spin.blockSignals(True)
+        self.rot_y_spin.blockSignals(True)
+        self.rot_z_spin.blockSignals(True)
+        self.scale_spin.blockSignals(True)
+
+        # Mettre a jour les valeurs
+        self.pos_x_spin.setValue(self.image_plane.position[0])
+        self.pos_y_spin.setValue(self.image_plane.position[1])
+        self.pos_z_spin.setValue(self.image_plane.position[2])
+        self.rot_x_spin.setValue(self.image_plane.rotation[0])
+        self.rot_y_spin.setValue(self.image_plane.rotation[1])
+        self.rot_z_spin.setValue(self.image_plane.rotation[2])
+        self.scale_spin.setValue(self.image_plane.scale)
+
+        # Debloquer les signaux
+        self.pos_x_spin.blockSignals(False)
+        self.pos_y_spin.blockSignals(False)
+        self.pos_z_spin.blockSignals(False)
+        self.rot_x_spin.blockSignals(False)
+        self.rot_y_spin.blockSignals(False)
+        self.rot_z_spin.blockSignals(False)
+        self.scale_spin.blockSignals(False)
+
+        self.window().render()
 
     def _on_remove_clicked(self):
         if self.on_remove:
@@ -700,7 +844,7 @@ class DentalAnatomyViewer(QMainWindow):
     def _add_image(self, filepath: str):
         """Ajouter une image a la scene"""
         try:
-            image_plane = ImagePlane(filepath, self.renderer)
+            image_plane = ImagePlane(filepath, self.renderer, self.interactor)
             self.image_planes.append(image_plane)
 
             # Creer le widget de controle
@@ -723,6 +867,8 @@ class DentalAnatomyViewer(QMainWindow):
 
     def _remove_image(self, control: ImageControlWidget):
         """Supprimer une image"""
+        # Desactiver le gizmo avant de supprimer
+        control.image_plane.set_gizmo_enabled(False)
         control.image_plane.remove()
         self.image_planes.remove(control.image_plane)
         control.setParent(None)
