@@ -12,14 +12,14 @@ import sys
 import os
 from pathlib import Path
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGroupBox, QSlider, QLabel, QCheckBox, QPushButton, QFileDialog,
     QScrollArea, QSplitter, QFrame, QDoubleSpinBox, QTabWidget,
     QGridLayout, QColorDialog, QComboBox, QMessageBox
 )
-from PyQt5.QtCore import Qt, QMimeData
-from PyQt5.QtGui import QColor, QDragEnterEvent, QDropEvent
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QPalette
 
 import vtk
 from vtkmodules.qt.QVTKRenderWindowInteractor import QVTKRenderWindowInteractor
@@ -223,7 +223,7 @@ class STLControlWidget(QGroupBox):
         # Transparence
         opacity_layout = QHBoxLayout()
         opacity_layout.addWidget(QLabel("Opacite:"))
-        self.opacity_slider = QSlider(Qt.Horizontal)
+        self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(0, 100)
         self.opacity_slider.setValue(100)
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
@@ -252,7 +252,7 @@ class STLControlWidget(QGroupBox):
         self.color_btn.setStyleSheet(f"background-color: {color.name()};")
 
     def _on_visibility_changed(self, state):
-        self.stl_object.set_visible(state == Qt.Checked)
+        self.stl_object.set_visible(state == Qt.CheckState.Checked)
         self.window().render()
 
     def _on_opacity_changed(self, value):
@@ -300,7 +300,7 @@ class ImageControlWidget(QGroupBox):
         # Transparence
         opacity_layout = QHBoxLayout()
         opacity_layout.addWidget(QLabel("Opacite:"))
-        self.opacity_slider = QSlider(Qt.Horizontal)
+        self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(0, 100)
         self.opacity_slider.setValue(100)
         self.opacity_slider.valueChanged.connect(self._on_opacity_changed)
@@ -388,7 +388,7 @@ class ImageControlWidget(QGroupBox):
         layout.addWidget(self.remove_btn)
 
     def _on_visibility_changed(self, state):
-        self.image_plane.set_visible(state == Qt.Checked)
+        self.image_plane.set_visible(state == Qt.CheckState.Checked)
         self.window().render()
 
     def _on_opacity_changed(self, value):
@@ -471,7 +471,7 @@ class DentalAnatomyViewer(QMainWindow):
         self.setCentralWidget(central_widget)
         main_layout = QHBoxLayout(central_widget)
 
-        splitter = QSplitter(Qt.Horizontal)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter)
 
         # Zone de visualisation VTK
@@ -766,25 +766,25 @@ def main():
 
     # Style sombre
     palette = app.palette()
-    palette.setColor(palette.Window, QColor(53, 53, 53))
-    palette.setColor(palette.WindowText, QColor(255, 255, 255))
-    palette.setColor(palette.Base, QColor(35, 35, 35))
-    palette.setColor(palette.AlternateBase, QColor(53, 53, 53))
-    palette.setColor(palette.ToolTipBase, QColor(25, 25, 25))
-    palette.setColor(palette.ToolTipText, QColor(255, 255, 255))
-    palette.setColor(palette.Text, QColor(255, 255, 255))
-    palette.setColor(palette.Button, QColor(53, 53, 53))
-    palette.setColor(palette.ButtonText, QColor(255, 255, 255))
-    palette.setColor(palette.BrightText, QColor(255, 0, 0))
-    palette.setColor(palette.Link, QColor(42, 130, 218))
-    palette.setColor(palette.Highlight, QColor(42, 130, 218))
-    palette.setColor(palette.HighlightedText, QColor(35, 35, 35))
+    palette.setColor(QPalette.ColorRole.Window, QColor(53, 53, 53))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.Base, QColor(35, 35, 35))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(53, 53, 53))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(25, 25, 25))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.Text, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.Button, QColor(53, 53, 53))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.BrightText, QColor(255, 0, 0))
+    palette.setColor(QPalette.ColorRole.Link, QColor(42, 130, 218))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(42, 130, 218))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(35, 35, 35))
     app.setPalette(palette)
 
     window = DentalAnatomyViewer()
     window.show()
 
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
